@@ -4,7 +4,7 @@
 import os
 from tqdm import tqdm
 import numpy as np
-import tiktoken
+from transformers import GPT2TokenizerFast
 from datasets import load_dataset # huggingface datasets
 
 # number of workers in .map() call
@@ -16,7 +16,17 @@ num_proc = 8
 # it is better than 1 usually though
 num_proc_load_dataset = num_proc
 
-enc = tiktoken.get_encoding("gpt2")
+# 禁用代理，使用国内镜像
+for key in ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]:
+    os.environ.pop(key, None)
+os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
+
+try:
+    enc = GPT2TokenizerFast.from_pretrained("gpt2")
+except Exception as e:
+    print(f"从网络加载失败: {e}")
+    print("尝试离线模式...")
+    enc = GPT2TokenizerFast.from_pretrained("gpt2", local_files_only=True)
 
 if __name__ == '__main__':
     # takes 54GB in huggingface .cache dir, about 8M documents (8,013,769)
@@ -41,8 +51,8 @@ if __name__ == '__main__':
 
     # we now want to tokenize the dataset. first define the encoding function (gpt2 bpe)
     def process(example):
-        ids = enc.encode_ordinary(example['text']) # encode_ordinary ignores any special tokens
-        ids.append(enc.eot_token) # add the end of text token, e.g. 50256 for gpt2 bpe
+        ids = enc.encode(example['text']) # encode the text
+        ids.append(enc.eos_token_id) # add the end of text token, e.g. 50256 for gpt2 bpe
         # note: I think eot should be prepended not appended... hmm. it's called "eot" though...
         out = {'ids': ids, 'len': len(ids)}
         return out
