@@ -31,8 +31,11 @@ class CausalSelfAttention(nn.Module):
     def __init__(self, config):
         super().__init__()
         assert config.n_embd % config.n_head == 0
+        self.elementwise_attn_output_gate = getattr(config, 'elementwise_attn_output_gate', False)
         # key, query, value projections for all heads, but in a batch
-        self.c_attn = nn.Linear(config.n_embd, 3 * config.n_embd, bias=config.bias)
+        # if elementwise gate is enabled, add extra n_embd for gate parameters
+        attn_dim = 4 * config.n_embd if self.elementwise_attn_output_gate else 3 * config.n_embd
+        self.c_attn = nn.Linear(config.n_embd, attn_dim, bias=config.bias)
         # output projection
         self.c_proj = nn.Linear(config.n_embd, config.n_embd, bias=config.bias)
         # regularization
@@ -53,7 +56,11 @@ class CausalSelfAttention(nn.Module):
         B, T, C = x.size() # batch size, sequence length, embedding dimensionality (n_embd)
 
         # calculate query, key, values for all heads in batch and move head forward to be the batch dim
-        q, k, v  = self.c_attn(x).split(self.n_embd, dim=2)
+        if self.elementwise_attn_output_gate:
+            q, k, v, gate_score = self.c_attn(x).split(self.n_embd, dim=2)
+            gate_score = gate_score.view(B, T, self.n_head, C // self.n_head)  # (B, T, nh, hs)
+        else:
+            q, k, v = self.c_attn(x).split(self.n_embd, dim=2)
         k = k.view(B, T, self.n_head, C // self.n_head).transpose(1, 2) # (B, nh, T, hs)
         q = q.view(B, T, self.n_head, C // self.n_head).transpose(1, 2) # (B, nh, T, hs)
         v = v.view(B, T, self.n_head, C // self.n_head).transpose(1, 2) # (B, nh, T, hs)
@@ -69,7 +76,13 @@ class CausalSelfAttention(nn.Module):
             att = F.softmax(att, dim=-1)
             att = self.attn_dropout(att)
             y = att @ v # (B, nh, T, T) x (B, nh, T, hs) -> (B, nh, T, hs)
-        y = y.transpose(1, 2).contiguous().view(B, T, C) # re-assemble all head outputs side by side
+        y = y.transpose(1, 2).contiguous()  # (B, T, nh, hs)
+
+        # apply element-wise sigmoid gate after SDPA
+        if self.elementwise_attn_output_gate:
+            y = y * torch.sigmoid(gate_score)
+
+        y = y.view(B, T, C)  # re-assemble all head outputs side by side
 
         # output projection
         y = self.resid_dropout(self.c_proj(y))
@@ -114,6 +127,7 @@ class GPTConfig:
     n_embd: int = 768
     dropout: float = 0.0
     bias: bool = True # True: bias in Linears and LayerNorms, like GPT-2. False: a bit better and faster
+    elementwise_attn_output_gate: bool = True # Head-specific element-wise sigmoid gate after SDPA
 
 class GPT(nn.Module):
 
