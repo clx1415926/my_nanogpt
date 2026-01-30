@@ -41,13 +41,39 @@ class CausalSelfAttention(nn.Module):
         self.n_head = config.n_head
         self.n_embd = config.n_embd
         self.dropout = config.dropout
+        self.block_size = config.block_size
         # flash attention make GPU go brrrrr but support is only in PyTorch >= 2.0
         self.flash = hasattr(torch.nn.functional, 'scaled_dot_product_attention')
         if not self.flash:
             print("WARNING: using slow attention. Flash Attention requires PyTorch >= 2.0")
-            # causal mask to ensure that attention is only applied to the left in the input sequence
-            self.register_buffer("bias", torch.tril(torch.ones(config.block_size, config.block_size))
-                                        .view(1, 1, config.block_size, config.block_size))
+        # We no longer pre-register the bias buffer; we'll create the mask dynamically in forward
+
+    def _create_sliding_window_mask_without_top(self, T, device):
+        """
+        Create a dynamic sliding window attention mask without top half.
+        - First T//2 tokens: mask is 0 (cannot see anything, will be skipped/ignored)
+        - Last T//2 tokens: sliding window (each can only see the previous T//2 tokens)
+        """
+        half_T = T // 2
+        
+        # Create row and column indices
+        rows = torch.arange(T, device=device).unsqueeze(1)  # (T, 1)
+        cols = torch.arange(T, device=device).unsqueeze(0)  # (1, T)
+        
+        # Causal mask: cols <= rows
+        causal_mask = cols <= rows
+        
+        # Sliding window mask: cols >= (rows - half_T)
+        window_start = torch.clamp(rows - half_T, min=0)  # (T, 1)
+        sliding_mask = cols >= window_start
+        
+        # Combine causal and sliding window
+        mask = causal_mask & sliding_mask
+        
+        # Set first half_T rows to 0 (these tokens cannot attend to anything)
+        mask[:half_T, :] = False
+        
+        return mask.float().view(1, 1, T, T)
 
     def forward(self, x):
         B, T, C = x.size() # batch size, sequence length, embedding dimensionality (n_embd)
@@ -58,14 +84,20 @@ class CausalSelfAttention(nn.Module):
         q = q.view(B, T, self.n_head, C // self.n_head).transpose(1, 2) # (B, nh, T, hs)
         v = v.view(B, T, self.n_head, C // self.n_head).transpose(1, 2) # (B, nh, T, hs)
 
-        # causal self-attention; Self-attend: (B, nh, T, hs) x (B, nh, hs, T) -> (B, nh, T, T)
+        # Create dynamic sliding window mask (without top half)
+        mask = self._create_sliding_window_mask_without_top(T, x.device)
+        
+        # causal self-attention with sliding window; Self-attend: (B, nh, T, hs) x (B, nh, hs, T) -> (B, nh, T, T)
         if self.flash:
-            # efficient attention using Flash Attention CUDA kernels
-            y = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=None, dropout_p=self.dropout if self.training else 0, is_causal=True)
+            # Use flash attention with custom mask
+            # Convert mask to attention mask format (0 -> -inf, 1 -> 0)
+            attn_mask = torch.zeros(T, T, device=x.device, dtype=x.dtype)
+            attn_mask = attn_mask.masked_fill(mask.squeeze() == 0, float('-inf'))
+            y = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p=self.dropout if self.training else 0, is_causal=False)
         else:
             # manual implementation of attention
             att = (q @ k.transpose(-2, -1)) * (1.0 / math.sqrt(k.size(-1)))
-            att = att.masked_fill(self.bias[:,:,:T,:T] == 0, float('-inf'))
+            att = att.masked_fill(mask == 0, float('-inf'))
             att = F.softmax(att, dim=-1)
             att = self.attn_dropout(att)
             y = att @ v # (B, nh, T, T) x (B, nh, T, hs) -> (B, nh, T, hs)
