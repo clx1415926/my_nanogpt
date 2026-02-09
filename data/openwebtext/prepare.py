@@ -16,10 +16,7 @@ num_proc = 8
 # it is better than 1 usually though
 num_proc_load_dataset = num_proc
 
-# 禁用代理，使用国内镜像
-for key in ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]:
-    os.environ.pop(key, None)
-os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
+
 
 try:
     enc = GPT2TokenizerFast.from_pretrained("gpt2")

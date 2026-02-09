@@ -10,3 +10,17 @@ __pycache__/
 input.txt
 env/
 venv/
+
+# Model weights
+*.ckpt
+*.pth
+*.safetensors
+
+# Training data
+data/openwebtext/raw/
+data/openwebtext/pose_format/*.bin
+data/openwebtext/pose_format/*.jsonl
+
+# Logs
+*.log
+logs/

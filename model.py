@@ -31,8 +31,15 @@ class CausalSelfAttention(nn.Module):
     def __init__(self, config):
         super().__init__()
         assert config.n_embd % config.n_head == 0
+        
+        # Enable/disable gated attention and sliding window attention
+        self.elementwise_attn_output_gate = getattr(config, 'elementwise_attn_output_gate', False)
+        self.use_sliding_window = getattr(config, 'use_sliding_window', False)
+        
         # key, query, value projections for all heads, but in a batch
-        self.c_attn = nn.Linear(config.n_embd, 3 * config.n_embd, bias=config.bias)
+        # if elementwise gate is enabled, add extra n_embd for gate parameters
+        attn_dim = 4 * config.n_embd if self.elementwise_attn_output_gate else 3 * config.n_embd
+        self.c_attn = nn.Linear(config.n_embd, attn_dim, bias=config.bias)
         # output projection
         self.c_proj = nn.Linear(config.n_embd, config.n_embd, bias=config.bias)
         # regularization
@@ -41,19 +48,53 @@ class CausalSelfAttention(nn.Module):
         self.n_head = config.n_head
         self.n_embd = config.n_embd
         self.dropout = config.dropout
+        self.block_size = config.block_size
         # flash attention make GPU go brrrrr but support is only in PyTorch >= 2.0
         self.flash = hasattr(torch.nn.functional, 'scaled_dot_product_attention')
         if not self.flash:
             print("WARNING: using slow attention. Flash Attention requires PyTorch >= 2.0")
-            # causal mask to ensure that attention is only applied to the left in the input sequence
-            self.register_buffer("bias", torch.tril(torch.ones(config.block_size, config.block_size))
-                                        .view(1, 1, config.block_size, config.block_size))
+            # For non-flash attention, we need to register buffer only if not using sliding window
+            if not self.use_sliding_window:
+                # causal mask to ensure that attention is only applied to the left in the input sequence
+                self.register_buffer("bias", torch.tril(torch.ones(config.block_size, config.block_size))
+                                            .view(1, 1, config.block_size, config.block_size))
+
+    def _create_sliding_window_mask(self, T, device):
+        """
+        Create a dynamic sliding window attention mask.
+        - First T//2 tokens: standard causal mask (can see all previous tokens)
+        - Last T//2 tokens: sliding window (each can only see the previous T//2 tokens)
+        """
+        half_T = T // 2
+        
+        # Create row and column indices
+        rows = torch.arange(T, device=device).unsqueeze(1)  # (T, 1)
+        cols = torch.arange(T, device=device).unsqueeze(0)  # (1, T)
+        
+        # Causal mask: cols <= rows
+        causal_mask = cols <= rows
+        
+        # Sliding window mask for positions >= half_T:
+        # Token i can see tokens from (i - half_T) to i
+        # This means: cols >= (rows - half_T) AND cols <= rows
+        # For rows < half_T, we use standard causal (window_start = 0)
+        window_start = torch.clamp(rows - half_T, min=0)  # (T, 1)
+        sliding_mask = cols >= window_start
+        
+        # Combine: causal AND sliding window
+        mask = causal_mask & sliding_mask
+        
+        return mask.float().view(1, 1, T, T)
 
     def forward(self, x):
         B, T, C = x.size() # batch size, sequence length, embedding dimensionality (n_embd)
 
         # calculate query, key, values for all heads in batch and move head forward to be the batch dim
-        q, k, v  = self.c_attn(x).split(self.n_embd, dim=2)
+        if self.elementwise_attn_output_gate:
+            q, k, v, gate_score = self.c_attn(x).split(self.n_embd, dim=2)
+            gate_score = gate_score.view(B, T, self.n_head, C // self.n_head)  # (B, T, nh, hs)
+        else:
+            q, k, v = self.c_attn(x).split(self.n_embd, dim=2)
         k = k.view(B, T, self.n_head, C // self.n_head).transpose(1, 2) # (B, nh, T, hs)
         q = q.view(B, T, self.n_head, C // self.n_head).transpose(1, 2) # (B, nh, T, hs)
         v = v.view(B, T, self.n_head, C // self.n_head).transpose(1, 2) # (B, nh, T, hs)
@@ -61,15 +102,36 @@ class CausalSelfAttention(nn.Module):
         # causal self-attention; Self-attend: (B, nh, T, hs) x (B, nh, hs, T) -> (B, nh, T, T)
         if self.flash:
             # efficient attention using Flash Attention CUDA kernels
-            y = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=None, dropout_p=self.dropout if self.training else 0, is_causal=True)
+            if self.use_sliding_window:
+                # Use flash attention with custom sliding window mask
+                mask = self._create_sliding_window_mask(T, x.device)
+                # Convert mask to attention mask format (0 -> -inf, 1 -> 0)
+                attn_mask = torch.zeros(T, T, device=x.device, dtype=x.dtype)
+                attn_mask = attn_mask.masked_fill(mask.squeeze() == 0, float('-inf'))
+                y = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p=self.dropout if self.training else 0, is_causal=False)
+            else:
+                # Standard causal attention
+                y = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=None, dropout_p=self.dropout if self.training else 0, is_causal=True)
         else:
             # manual implementation of attention
             att = (q @ k.transpose(-2, -1)) * (1.0 / math.sqrt(k.size(-1)))
-            att = att.masked_fill(self.bias[:,:,:T,:T] == 0, float('-inf'))
+            if self.use_sliding_window:
+                # Use dynamic sliding window mask
+                mask = self._create_sliding_window_mask(T, x.device)
+                att = att.masked_fill(mask == 0, float('-inf'))
+            else:
+                # Use pre-registered causal bias buffer
+                att = att.masked_fill(self.bias[:,:,:T,:T] == 0, float('-inf'))
             att = F.softmax(att, dim=-1)
             att = self.attn_dropout(att)
             y = att @ v # (B, nh, T, T) x (B, nh, T, hs) -> (B, nh, T, hs)
-        y = y.transpose(1, 2).contiguous().view(B, T, C) # re-assemble all head outputs side by side
+        y = y.transpose(1, 2).contiguous()  # (B, T, nh, hs)
+
+        # apply element-wise sigmoid gate after SDPA (if enabled)
+        if self.elementwise_attn_output_gate:
+            y = y * torch.sigmoid(gate_score)
+
+        y = y.view(B, T, C)  # re-assemble all head outputs side by side
 
         # output projection
         y = self.resid_dropout(self.c_proj(y))
@@ -114,6 +176,8 @@ class GPTConfig:
     n_embd: int = 768
     dropout: float = 0.0
     bias: bool = True # True: bias in Linears and LayerNorms, like GPT-2. False: a bit better and faster
+    elementwise_attn_output_gate: bool = True # Head-specific element-wise sigmoid gate after SDPA
+    use_sliding_window: bool = True # Enable sliding window attention (first half: causal, second half: sliding)
 
 class GPT(nn.Module):
 
