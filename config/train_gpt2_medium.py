@@ -16,15 +16,13 @@ wandb_run_name = 'gpt2-medium-350M'
 
 # these make the total batch size be ~1.6M
 # 40 batch size * 1024 block size * 5 gradaccum * 8 GPUs = 1,638,400
-# batch_size increased from 32 to 40 (~66GB expected on A100 80GB)
-# max_iters reduced from 225000 to 180000 to keep total tokens = 295B (unchanged)
 batch_size = 40
 block_size = 1024
 gradient_accumulation_steps = 5 * 8
 
-# total tokens: 40 * 1024 * 40 * 180000 = 294,912,000,000 ≈ 295B
-max_iters = 180000
-lr_decay_iters = 180000
+# total tokens: 40 * 1024 * 40 * 15000 = 24,576,000,000 ≈ 25B
+max_iters = 15000
+lr_decay_iters = 15000
 
 # eval stuff
 eval_interval = 1000
