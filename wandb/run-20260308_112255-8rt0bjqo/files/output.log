@@ -1,0 +1,11 @@
+step 0: train loss 10.9428, val loss 10.9433
+iter 0: loss 10.9406, time 47552.55ms, mfu -100.00%
+iter 10: loss 10.2882, time 354.69ms, mfu 49.81%
+iter 20: loss 9.6041, time 354.79ms, mfu 49.81%
+iter 30: loss 9.3781, time 354.67ms, mfu 49.81%
+iter 40: loss 9.1442, time 354.61ms, mfu 49.81%
+iter 50: loss 9.0098, time 354.89ms, mfu 49.81%
+iter 60: loss 8.7769, time 354.92ms, mfu 49.81%
+iter 70: loss 8.6324, time 353.80ms, mfu 49.82%
+iter 80: loss 8.4439, time 355.92ms, mfu 49.80%
+iter 90: loss 8.0431, time 354.83ms, mfu 49.80%

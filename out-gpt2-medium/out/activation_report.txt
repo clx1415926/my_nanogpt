@@ -1,0 +1,33 @@
+========================================================================================
+Minimal Verification Report: final_ln peak mechanism
+========================================================================================
+
+[A] final_ln input statistics (pre-LN)
+LN_EPS=1.0e-05, sqrt(eps)=0.003162
+final_ln ln_in_std_p1 = 0.990560
+final_ln ln_in_std_min= 0.964697
+final_ln ln_in_zmax_max = 27.13
+
+[B] final_ln gamma (|weight|)
+gamma_mean = 2.9469
+gamma_max  = 5.7812
+
+[C] final_ln.out observed vs predicted upper-scale
+observed final_ln.out max|.| = 40.50
+predicted gamma_max * zmax  = 156.84
+
+[D] Conclusion checks
+- Std collapse?  std_min < sqrt(eps)  => 0.964697 < 0.003162  => False
+- Large-gamma & large-z? gamma_max>8 and zmax>20 => False and True
+
+[E] Top-10 modules by max|activation| (for sanity)
+block_23.block.out                149.00
+block_23.mlp.proj                 137.00
+block_7.ln_1.out                   74.00
+block_21.block.out                 71.50
+block_14.ln_1.out                  70.50
+block_11.ln_1.out                  68.00
+block_13.ln_1.out                  68.00
+block_22.block.out                 67.00
+block_2.ln_1.out                   66.00
+block_20.block.out                 62.75

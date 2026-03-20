@@ -1,0 +1,15 @@
+{"time":"2026-03-08T11:22:55.276627864+08:00","level":"INFO","msg":"stream: starting","core version":"0.19.9","symlink path":"/root/paddlejob/workspace/env_run/my_nanogpt/wandb/run-20260308_112255-8rt0bjqo/logs/debug-core.log"}
+{"time":"2026-03-08T11:22:55.741910542+08:00","level":"INFO","msg":"created new stream","id":"8rt0bjqo"}
+{"time":"2026-03-08T11:22:55.741955808+08:00","level":"INFO","msg":"stream: started","id":"8rt0bjqo"}
+{"time":"2026-03-08T11:22:55.741973343+08:00","level":"INFO","msg":"handler: started","stream_id":"8rt0bjqo"}
+{"time":"2026-03-08T11:22:55.741984546+08:00","level":"INFO","msg":"sender: started","stream_id":"8rt0bjqo"}
+{"time":"2026-03-08T11:22:55.742003413+08:00","level":"INFO","msg":"writer: Do: started","stream_id":"8rt0bjqo"}
+{"time":"2026-03-08T11:22:56.195239319+08:00","level":"INFO","msg":"Starting system monitor"}
+{"time":"2026-03-08T11:24:19.648358901+08:00","level":"INFO","msg":"stream: closing","id":"8rt0bjqo"}
+{"time":"2026-03-08T11:24:19.648393922+08:00","level":"INFO","msg":"Stopping system monitor"}
+{"time":"2026-03-08T11:24:19.648424146+08:00","level":"INFO","msg":"Stopped system monitor"}
+{"time":"2026-03-08T11:24:20.636637058+08:00","level":"INFO","msg":"fileTransfer: Close: file transfer manager closed"}
+{"time":"2026-03-08T11:24:24.175163035+08:00","level":"INFO","msg":"handler: closed","stream_id":"8rt0bjqo"}
+{"time":"2026-03-08T11:24:24.175204654+08:00","level":"INFO","msg":"writer: Close: closed","stream_id":"8rt0bjqo"}
+{"time":"2026-03-08T11:24:24.175213344+08:00","level":"INFO","msg":"sender: closed","stream_id":"8rt0bjqo"}
+{"time":"2026-03-08T11:24:24.175251258+08:00","level":"INFO","msg":"stream: closed","id":"8rt0bjqo"}
